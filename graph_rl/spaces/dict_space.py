@@ -1,10 +1,10 @@
 import numpy as np
-from gym import spaces as gym_spaces
+from gymnasium import spaces as gym_spaces
 
 from . import Space
 
-class DictSpace(Space):
 
+class DictSpace(Space):
     def __init__(self, space_dict):
         super().__init__()
 
@@ -28,7 +28,7 @@ class DictSpace(Space):
     def keys(self):
         return self._space_dict.keys()
 
-    def get_flat_space(self, keys = None):
+    def get_flat_space(self, keys=None):
         if keys is None:
             keys = self._space_dict.keys()
         # NOTE: Need sorting in order to avoid different orders of keys.
@@ -38,7 +38,7 @@ class DictSpace(Space):
 
         return spaces[0].concatenate(*spaces)
 
-    def _get_flat_dim_uncached(self, keys = None):
+    def _get_flat_dim_uncached(self, keys=None):
         if keys is None:
             keys = self._space_dict.keys()
         keys = sorted(keys)
@@ -47,7 +47,7 @@ class DictSpace(Space):
 
         return np.sum(subspace_dims)
 
-    def get_flat_dim(self, keys = None):
+    def get_flat_dim(self, keys=None):
         """Get dimension of flat space associated to this space."""
         # used cached value int this case. NOTE: This assumes the space is not modified after creation!
         if keys is None:
@@ -55,20 +55,22 @@ class DictSpace(Space):
         else:
             return self._get_flat_dim_uncached(keys)
 
-    def flatten_value(self, value, keys = None):
+    def flatten_value(self, value, keys=None):
         if keys is None:
             keys = self._space_dict.keys()
         keys = sorted(keys)
 
-        flat_sub_values = [self._space_dict[key].flatten_value(value[key]) for key in keys]
+        flat_sub_values = [
+            self._space_dict[key].flatten_value(value[key]) for key in keys
+        ]
         flat_value = np.concatenate(flat_sub_values)
         return flat_value
 
-    def unflatten_value(self, flat_value, keys = None):
+    def unflatten_value(self, flat_value, keys=None):
         """Maps a vector from the space returned by flatten_value back to this space.
-        
-        Assumes that flat_value contains only contributions from the subspaces with keys 
-        listed in keys. Assumes that space (and subspaces) have not been modified since 
+
+        Assumes that flat_value contains only contributions from the subspaces with keys
+        listed in keys. Assumes that space (and subspaces) have not been modified since
         creation."""
         if keys is None:
             keys = self._space_dict.keys()
@@ -79,19 +81,25 @@ class DictSpace(Space):
         indices = [0]
         for dim in dims:
             indices.append(indices[-1] + dim)
-        value = {key: self._space_dict[key].unflatten_value(flat_value[indices[i]:indices[i + 1]]) for i, key in enumerate(keys)}
+        value = {
+            key: self._space_dict[key].unflatten_value(
+                flat_value[indices[i] : indices[i + 1]]
+            )
+            for i, key in enumerate(keys)
+        }
         return value
-        
+
     def sample(self):
         return {key: space.sample() for key, space in self._space_dict.items()}
 
     def get_gym_space(self):
-        dict_of_gym_spaces = {key: space.get_gym_space() for key, space in self._space_dict.items()}
+        dict_of_gym_spaces = {
+            key: space.get_gym_space() for key, space in self._space_dict.items()
+        }
         return gym_spaces.Dict(dict_of_gym_spaces)
 
     def __eq__(self, other):
-        if not (isinstance(other, DictSpace) and 
-                self.keys() == other.keys()):
+        if not (isinstance(other, DictSpace) and self.keys() == other.keys()):
             return False
         for c1, c2 in zip(self._space_dict.values(), other._space_dict.values()):
             if c1 != c1:
@@ -108,8 +116,11 @@ class DictSpace(Space):
     @staticmethod
     def get_from_gym_space(gym_space):
         from .utils import space_from_gym_space
+
         assert isinstance(gym_space, gym_spaces.Dict)
-        return DictSpace({key: space_from_gym_space(gs) for key, gs in gym_space.spaces.items()})
+        return DictSpace(
+            {key: space_from_gym_space(gs) for key, gs in gym_space.spaces.items()}
+        )
 
     def __str__(self):
         subspaces_string = ""
@@ -123,5 +134,6 @@ class DictSpace(Space):
         return self._space_dict[key]
 
     def get_subspace(self, keys):
-        return DictSpace({key: space for key, space in self._space_dict.items() if key in keys})
-
+        return DictSpace(
+            {key: space for key, space in self._space_dict.items() if key in keys}
+        )

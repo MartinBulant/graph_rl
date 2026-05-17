@@ -1,3 +1,2 @@
-from .dummy_env import DummyEnv
-from .obstacle_env import ObstacleEnv
-from .flatten_wrapper import FlattenWrapper
+from .obstacle_env import ObstacleEnv  # noqa: F401
+from .flatten_wrapper import FlattenWrapper  # noqa: F401

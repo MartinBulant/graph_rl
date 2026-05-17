@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "Graph_RL"
+version = "1.0.0"
+description = "Hierarchical reinforcement learning framework which uses a directed graph to define the hierarchy."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "Nico Gürtler", email = "nico.guertler@tuebingen.mpg.de" },
+    { name = "Martin Bulant", email = "Maritn.Bulant@seznam.cz" }
+    ]
+keywords = ["reinforcement learning", "hierarchical reinforcement learning"]
+requires-python = ">=3.12"
+install_requires=[
+    "numpy",
+    "gymnasium",
+    "tianshou",
+    "pyglet",
+    "dyn_rl_benchmarks @ git+https://github.com/MartinBulant/dynamic-rl-benchmarks.git",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]

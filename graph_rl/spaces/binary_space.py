@@ -1,7 +1,9 @@
 import numpy as np
-from gym import spaces as gym_spaces
+from gymnasium import spaces as gym_spaces
 
 from .space import Space
+from graph_rl.spaces.multi_binary_space import MultiBinarySpace
+
 
 class BinarySpace(Space):
     def __init__(self):
@@ -9,7 +11,7 @@ class BinarySpace(Space):
         self.dtype = bool
 
     def contains(self, value):
-        if not isinstace(value, np.bool_) or isinstance(value, bool):
+        if not isinstance(value, np.bool_) or isinstance(value, bool):
             return False
         else:
             return True
@@ -29,11 +31,11 @@ class BinarySpace(Space):
         return flat_value[0]
 
     def sample(self):
-        res = np.random.randint(0, 2, dtype = np.int8)
+        res = np.random.randint(0, 2, dtype=np.int8)
         return bool(res)
 
     def get_gym_space(self):
-        return gym_spaces.MultiBinary(1, dtype = self.int8)
+        return gym_spaces.MultiBinary(1, dtype=self.int8)
 
     def __eq__(self, other):
         return isinstance(other, BinarySpace)
@@ -42,7 +44,7 @@ class BinarySpace(Space):
     def concatenate(*args):
         for arg in args:
             assert isinstance(arg, BinarySpace)
-        return MultiBinarySpace(len(args), dtype = args[0].dtype)
+        return MultiBinarySpace(len(args), dtype=args[0].dtype)
 
     @staticmethod
     def get_from_gym_space(gym_space):
