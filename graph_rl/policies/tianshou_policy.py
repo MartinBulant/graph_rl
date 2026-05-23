@@ -3,26 +3,51 @@ import torch
 
 from tianshou.data import Batch
 
-from . import Policy
-from ..networks import SACNetwork, DDPGNetwork
+from graph_rl.policies import Policy
+from graph_rl.networks import SACNetwork, DDPGNetwork
+
+
+class SACPolicyWrapper(torch.nn.Module):
+    """Wrapper přidávající forward() pro kompatibilitu s PyTorch nn.Module."""
+
+    def __init__(self, policy):
+        super().__init__()
+        self._policy = policy
+
+    def forward(self, batch):
+        return self._policy.policy(batch)
+
+    def __getattr__(self, name):
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            return getattr(self._policy, name)
+
 
 class TianshouPolicy(Policy):
-
-    def __init__(self, name, observation_space, action_space, ts_policy, hidden_net = None, fully_random_fraction = 0.):
+    def __init__(
+        self,
+        name,
+        observation_space,
+        action_space,
+        ts_policy,
+        hidden_net=None,
+        fully_random_fraction=0.0,
+    ):
         """
-        Args: 
-            ts_policy: Tianshou policy. 
+        Args:
+            ts_policy: Tianshou policy.
             hidden_net: Pytorch module returning either (mu, sigma), hidden_state for SAC or just action, hidden_state for DDPG.
         """
         super(TianshouPolicy, self).__init__(name, observation_space, action_space)
         self._fully_random_fraction = fully_random_fraction
-        self._ts_policy = ts_policy
+        self._ts_policy = SACPolicyWrapper(ts_policy)
         self._hidden_net = hidden_net
         flat_action_space = self.action_space.get_flat_space()
-        self._action_scale = 0.5*(flat_action_space.high - flat_action_space.low)
-        self._action_bias = 0.5*(flat_action_space.low + flat_action_space.high)
+        self._action_scale = 0.5 * (flat_action_space.high - flat_action_space.low)
+        self._action_bias = 0.5 * (flat_action_space.low + flat_action_space.high)
 
-    def __call__(self, observation, algo_info, testing = False):
+    def __call__(self, observation, algo_info, testing=False):
         if testing:
             deterministic = True
         elif algo_info is not None and "be_deterministic" in algo_info:
@@ -38,12 +63,15 @@ class TianshouPolicy(Policy):
 
         with torch.no_grad():
             # if not deterministic, return fully random action in a fraction of all queries
-            if not deterministic and self._fully_random_fraction > 0. and \
-                    np.random.rand() < self._fully_random_fraction:
+            if (
+                not deterministic
+                and self._fully_random_fraction > 0.0
+                and np.random.rand() < self._fully_random_fraction
+            ):
                 action = self.action_space.sample()
             else:
                 policy_input_obs = self.observation_space.flatten_value(observation)
-                batch = Batch(obs = policy_input_obs[None], info={})
+                batch = Batch(obs=policy_input_obs[None], info={})
                 if deterministic:
                     net_output, _ = self._hidden_net(batch.obs)
                     if isinstance(self._hidden_net, SACNetwork):
@@ -54,22 +82,21 @@ class TianshouPolicy(Policy):
                         action = net_output[0]
                     action = action.detach().numpy()
                 else:
-                    action = self._ts_policy.forward(batch).act[0].detach().numpy()
+                    batch_result = self._ts_policy(batch)
+                    action = batch_result.act[0].detach().numpy()
 
-                # map action from [-1, 1]^n to flat action space 
+                # map action from [-1, 1]^n to flat action space
                 # (NOTE: This has no effect on entropy in SAC)
-                action = action*self._action_scale + self._action_bias
+                action = action * self._action_scale + self._action_bias
 
                 # map flat action back to original action space
                 action = self.action_space.unflatten_value(action)
 
         return 0, action
 
-    def entropy(observation):
+    def entropy(self, observation):
         policy_input_obs = self.observation_space.flatten_value(observation)
-        batch = Batch(obs = policy_input_obs[None], info={})
+        batch = Batch(obs=policy_input_obs[None], info={})
         net_output, _ = self._hidden_net(batch.obs)
         mu, sigma = net_output
-        return torch.log(sigma*torch.sqrt(2.*torch.pi)).sum() + 0.5*sigma.size()
-
-
+        return torch.log(sigma * torch.sqrt(2.0 * torch.pi)).sum() + 0.5 * sigma.size()

@@ -1,20 +1,19 @@
-import numpy as np
-
 from . import Graph
-from ..subtasks import EnvSPSubtaskSpec
 from ..nodes import HACNode
 from ..utils import listify
 
-class HACGraph(Graph):
 
-    def __init__(self, name, n_layers, env, subtask_specs, HAC_kwargs, update_sgs_rendering=None):
+class HACGraph(Graph):
+    def __init__(
+        self, name, n_layers, env, subtask_specs, HAC_kwargs, update_sgs_rendering=None
+    ):
         """
         Args:
         n_layers (int): Number of layers in hierarchy.
         """
 
         self.n_layers = n_layers
-        self._update_sgs_rendering = update_sgs_rendering 
+        self._update_sgs_rendering = update_sgs_rendering
 
         # convert HAC parameters to list with one entry per layer if not already a list
         HAC_kwargs_list = listify(HAC_kwargs, n_layers)
@@ -27,7 +26,7 @@ class HACGraph(Graph):
                 kwargs["child_failure_penalty"] = -subtask_spec.max_n_actions
 
         # make sure testing fraction in lowest level is 0
-        HAC_kwargs_list[0]["testing_fraction"] = 0.
+        HAC_kwargs_list[0]["testing_fraction"] = 0.0
 
         # construct graph
         parents = []
@@ -35,10 +34,11 @@ class HACGraph(Graph):
         for l in range(n_layers - 1, -1, -1):
             node_name = "hac_node_layer_{}".format(l)
             node = HACNode(
-                    name=node_name, 
-                    parents=parents,
-                    subtask_spec=subtask_specs[l], 
-                    HAC_kwargs=HAC_kwargs_list[l])
+                name=node_name,
+                parents=parents,
+                subtask_spec=subtask_specs[l],
+                HAC_kwargs=HAC_kwargs_list[l],
+            )
             if l < n_layers - 1:
                 self._nodes[0].add_child(node)
             self._nodes.insert(0, node)
@@ -53,8 +53,6 @@ class HACGraph(Graph):
 
         # update subgoals via callback for rendering them in environment
         if len(self._nodes) > 1 and self._update_sgs_rendering is not None:
-            self._update_sgs_rendering([nd.current_goal for nd 
-                in self._nodes[:-1]])
+            self._update_sgs_rendering([nd.current_goal for nd in self._nodes[:-1]])
 
         return action
-

@@ -1,28 +1,39 @@
 import os
 import time
-from datetime import datetime
 import json
-
-from graph_rl.envs.goal_env import GoalEnv
-import numpy as np
-from tianshou.data.utils.converter import to_numpy
 import torch
+import logging
+import gymnasium as gym
+import numpy as np
+
+from datetime import datetime
+from graph_rl.envs.goal_env import GoalEnv
+from tianshou.data.utils.converter import to_numpy
 from torch.utils.tensorboard import SummaryWriter
 
-from ..data import EnvInfo, SessInfo
-from ..logging import CSVLogger, read_csv_log
+
+from graph_rl.graphs.hits_graph import HiTSGraph
+from graph_rl.graphs.hac_graph import HACGraph
+
+from graph_rl.data import EnvInfo, SessInfo
+from graph_rl.logging import CSVLogger, read_csv_log
+from graph_rl.logging.logger import Logger
+
+
+LOG = logging.getLogger(__name__)
 
 
 class Session:
-    def __init__(self, graph, env):
-        self.graph = graph
-        self.env = env
+    def __init__(self, graph: HiTSGraph | HACGraph, env: gym.Env):
+        self.graph: HiTSGraph | HACGraph = graph
+        self.env: gym.Env = env
+        self._goal_based_env: bool = False
 
         # detect whether environment is goal-based
         if isinstance(env, GoalEnv):
             self._goal_based_env = True
-        else:
-            self._goal_based_env = False
+
+        LOG.info(f"{self.__class__.__name__} was initialized.")
 
     def _process_env_observation(self, obs):
         # convert lists and tuples into numpy arrays
@@ -32,9 +43,6 @@ class Session:
         self,
         env_info,
         sess_info,
-        render,
-        render_frequency,
-        episode,
         total_step_multiplier=1.0,
     ):
         # get atomic action from forward pass through graph
@@ -43,7 +51,8 @@ class Session:
         )
 
         # step environment
-        new_raw_obs, env_rew, env_done, info = self.env.step(action)
+        new_raw_obs, env_rew, terminated, truncated, info = self.env.step(action)
+        env_done = terminated | truncated
         new_env_obs = self._process_env_observation(new_raw_obs)
         new_env_info = EnvInfo(
             new_obs=new_env_obs, reward=env_rew, done=env_done, info=info
@@ -51,10 +60,6 @@ class Session:
 
         sess_info.total_step += 1 * total_step_multiplier
         sess_info.ep_step += 1
-
-        # render
-        if render and episode % render_frequency == 0:
-            self.env.render()
 
         # register experience in two backward passes through graph
         graph_done = self.graph.register_experience(new_env_info, sess_info)
@@ -67,13 +72,9 @@ class Session:
         n_episodes=None,
         max_runtime=None,
         learn=True,
-        render=False,
-        render_frequency=10,
         test=False,
         test_frequency=10,
         test_episodes=1,
-        test_render=False,
-        test_render_frequency=1,
         verbose=1,
         tensorboard_logdir=None,
         csv_logdir=None,
@@ -106,19 +107,19 @@ class Session:
 
         if torch_num_threads is not None:
             torch.set_num_threads(torch_num_threads)
-            print(f"Using {torch_num_threads} threads in pytorch.")
+            LOG.info(f"Using {torch_num_threads} threads in pytorch.")
 
         if verbose >= 1:
-            print("-------------------------")
-            print("Running session with")
-            print("Env class: {}".format(type(self.env).__name__))
-            print("Graph class: {}".format(type(self.graph).__name__))
+            LOG.info("-------------------------")
+            LOG.info("Running session with")
+            LOG.info(f"Env class: {type(self.env).__name__}")
+            LOG.info(f"Graph class: {type(self.graph).__name__}")
             if n_steps is not None:
-                print("Number of timesteps: {}".format(n_steps))
+                LOG.info(f"Number of timesteps: {n_steps}")
             if n_episodes is not None:
-                print("Number of episodes: {}".format(n_episodes))
-            print("Learn: {}".format(learn))
-            print("-------------------------\n")
+                LOG.info(f"Number of episodes: {n_episodes}")
+            LOG.info(f"Learn: {learn}")
+            LOG.info("-------------------------")
 
         if run_name is None:
             current_time = datetime.now()
@@ -133,6 +134,8 @@ class Session:
             self.graph.set_tensorboard_writer(writer)
         else:
             writer = None
+
+        logger = Logger("excavator-project", "HITS", run_name)
 
         if csv_logdir is not None:
             if append_run_name_to_log_paths:
@@ -167,8 +170,10 @@ class Session:
         episode = 0
         success = False
 
+        obs, _ = self.env.reset()
+
         env_info = EnvInfo(
-            new_obs=self._process_env_observation(self.env.reset()), done=True
+            new_obs=self._process_env_observation(obs), info=None, done=True
         )
         sess_info = SessInfo(
             ep_step=0, total_step=total_step_init, learn=learn, testing=False
@@ -176,25 +181,23 @@ class Session:
         self.graph.reset()
 
         t_start = time.process_time()
-
+        graph_done = False
         while (
             (n_steps is None or sess_info.total_step < n_steps)
             and (n_episodes is None or episode < n_episodes)
             and (max_runtime is None or time.process_time() - t_start < max_runtime)
         ):
             if verbose >= 1 and (env_info.done or graph_done):
-                print("\nEpisode {}:".format(episode))
+                LOG.info(f"Episode {episode}:")
 
             if verbose >= 2:
-                print("Step {}:".format(sess_info.total_step))
+                LOG.info(f"Step {sess_info.total_step}:")
 
             if train:
-                env_info, graph_done = self.step_env_and_graph(
-                    env_info, sess_info, render, render_frequency, episode
-                )
+                env_info, graph_done = self.step_env_and_graph(env_info, sess_info)
                 if success_reward is not None and env_info.reward == success_reward:
                     success = True
-                    print("Successful episode!")
+                    LOG.info("Successful episode!")
                 ep_return += env_info.reward
             else:
                 env_info = EnvInfo()
@@ -203,21 +206,32 @@ class Session:
             # end of a training episode
             if not train or env_info.done or graph_done:
                 if verbose >= 1:
-                    print("Return: {}".format(ep_return))
-                    print("env_done: {}".format(env_info.done))
-                    print("graph_done: {}".format(graph_done))
-                    print("")
+                    LOG.info(
+                        f"Return: {ep_return}, env_done: {env_info.done}, graph_done: {graph_done}"
+                    )
+
+                logger.add_scalar(
+                    "env/return/train", ep_return, int(sess_info.total_step)
+                )
+                logger.add_scalar(
+                    "env/ep_length/train", sess_info.ep_step, int(sess_info.total_step)
+                )
+                logger.add_scalar(
+                    "env/success/train", int(success), int(sess_info.total_step)
+                )
 
                 if writer is not None:
                     writer.add_scalar(
-                        "env/return/train", ep_return, sess_info.total_step
+                        "env/return/train", ep_return, int(sess_info.total_step)
                     )
                     writer.add_scalar(
-                        "env/ep_length/train", sess_info.ep_step, sess_info.total_step
+                        "env/ep_length/train",
+                        sess_info.ep_step,
+                        int(sess_info.total_step),
                     )
                     if success_reward is not None:
                         writer.add_scalar(
-                            "env/success/train", int(success), sess_info.total_step
+                            "env/success/train", int(success), int(sess_info.total_step)
                         )
                 if logger_train is not None:
                     row_dict = {
@@ -243,7 +257,7 @@ class Session:
                 # testing
                 if test and episode % test_frequency == 0:
                     if verbose >= 1:
-                        print("Testing")
+                        LOG.info(f"Testing, episode: {episode}")
                     cumulative_env_return_test = 0
                     # return of successful episodes
                     cumulative_env_return_test_success = 0
@@ -256,23 +270,24 @@ class Session:
                         testing=True,
                     )
                     for test_episode in range(test_episodes):
+                        obs, _ = self.env.reset()
                         env_info = EnvInfo(
-                            new_obs=self._process_env_observation(self.env.reset()),
+                            new_obs=self._process_env_observation(obs),
                             done=False,
                         )
                         self.graph.reset()
                         env_return_test = 0
                         success_test = False
                         sess_info_test.ep_step = 0
+                        frames = []
                         while True:
                             env_info, graph_done = self.step_env_and_graph(
                                 env_info,
                                 sess_info_test,
-                                test_render,
-                                test_render_frequency,
-                                test_episode,
                                 1.0 / test_episodes,
                             )
+
+                            frames.append(self.env.render())
 
                             if (
                                 success_reward is not None
@@ -283,9 +298,9 @@ class Session:
 
                             if env_info.done or graph_done:
                                 if verbose >= 1:
-                                    print("Return: {}".format(env_return_test))
-                                    print("env_done: {}".format(env_info.done))
-                                    print("graph_done: {}\n".format(graph_done))
+                                    LOG.info(f"Return: {env_return_test}")
+                                    LOG.info(f"env_done: {env_info.done}")
+                                    LOG.info(f"graph_done: {graph_done}")
                                 cumulative_env_return_test += env_return_test
                                 cumulative_env_length_test += sess_info_test.ep_step
                                 if success_test:
@@ -304,25 +319,44 @@ class Session:
                         )
                     else:
                         avg_return_test_success = np.nan
+
+                    logger.add_video(np.stack(frames), step=int(sess_info.total_step))
+
+                    logger.add_scalar(
+                        "env/return/test", avg_return_test, int(sess_info.total_step)
+                    )
+                    logger.add_scalar(
+                        "env/ep_length/test", avg_length_test, int(sess_info.total_step)
+                    )
+                    logger.add_scalar(
+                        "env/success/test",
+                        avg_success_test,
+                        int(sess_info.total_step),
+                    )
+
                     if writer is not None:
                         # fractional steps for testing to keep logging consistent
                         writer.add_scalar(
-                            "env/return/test", avg_return_test, sess_info.total_step
+                            "env/return/test",
+                            avg_return_test,
+                            int(sess_info.total_step),
                         )
                         writer.add_scalar(
-                            "env/ep_length/test", avg_length_test, sess_info.total_step
+                            "env/ep_length/test",
+                            avg_length_test,
+                            int(sess_info.total_step),
                         )
                         if success_reward is not None:
                             writer.add_scalar(
                                 "env/success/test",
                                 avg_success_test,
-                                sess_info.total_step,
+                                int(sess_info.total_step),
                             )
                     if logger_test is not None:
                         row_dict = {
                             "return": avg_return_test,
                             "length": avg_length_test,
-                            "step": sess_info.total_step,
+                            "step": int(sess_info.total_step),
                             "time": logger_test.time_passed(),
                         }
                         if success_reward is not None:
@@ -331,11 +365,14 @@ class Session:
                         logger_test.log(row_dict)
 
                 # reset env_info and graph for next training episode
+                obs, _ = self.env.reset()
                 env_info = EnvInfo(
-                    new_obs=self._process_env_observation(self.env.reset()), done=True
+                    new_obs=self._process_env_observation(obs), done=True
                 )
                 sess_info.ep_step = 0
                 self.graph.reset()
+
+        logger.finish()
 
         t_elapsed = time.process_time() - t_start
 

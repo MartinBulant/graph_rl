@@ -1,7 +1,11 @@
+import logging
+
 from . import Graph
 from ..nodes import HiTSNode, HACNode
 from ..utils import listify
 from ..aux_rewards import EnvReward
+
+LOG = logging.getLogger(__name__)
 
 
 class HiTSGraph(Graph):
@@ -28,7 +32,9 @@ class HiTSGraph(Graph):
 
         # convert parameters to list with one entry per layer if not already a list
         HiTS_kwargs_list = listify(HiTS_kwargs, n_layers - 1)
+        LOG.info(HiTS_kwargs_list)
         subtask_specs = listify(subtask_specs, n_layers - 1)
+        LOG.info(subtask_specs)
 
         # by default penalty for choosing a goal which was not reached by the child is minus
         # maximum number of actions in episode on this layer

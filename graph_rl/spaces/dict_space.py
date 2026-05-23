@@ -61,7 +61,8 @@ class DictSpace(Space):
         keys = sorted(keys)
 
         flat_sub_values = [
-            self._space_dict[key].flatten_value(value[key]) for key in keys
+            np.array(self._space_dict[key].flatten_value(value[key])).flatten()
+            for key in keys
         ]
         flat_value = np.concatenate(flat_sub_values)
         return flat_value

@@ -1,4 +1,5 @@
 from gymnasium import spaces
+from tianshou.data import Batch
 
 from ..spaces import space_from_gym_space
 
@@ -14,7 +15,10 @@ def get_obs_space_from_env(env):
 
 
 def get_obs_from_gym(gym_obs):
-    if isinstance(gym_obs, dict) and "observation" in gym_obs:
+
+    if isinstance(gym_obs, Batch):
+        return gym_obs.observation.squeeze()
+    elif isinstance(gym_obs, dict) and "observation" in gym_obs:
         return gym_obs["observation"]
     else:
         return gym_obs
