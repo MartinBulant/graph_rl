@@ -166,7 +166,6 @@ class Session:
             logger_test = None
 
         ep_return = 0.0
-        test_episode = 0
         episode = 0
         success = False
 
@@ -269,8 +268,8 @@ class Session:
                         learn=False,
                         testing=True,
                     )
-                    for test_episode in range(test_episodes):
-                        obs, _ = self.env.reset()
+                    for _ in range(test_episodes):
+                        obs, _ = self.env.reset(options={"test": True})
                         env_info = EnvInfo(
                             new_obs=self._process_env_observation(obs),
                             done=False,
