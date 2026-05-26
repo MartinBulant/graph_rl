@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 
+
 class Algorithm(ABC):
     """Algorithm base class."""
 
@@ -7,10 +8,20 @@ class Algorithm(ABC):
         super().__init__()
         self.name = name
         self._tb_writer = None
+        self._wandb_writer = None
 
     @abstractmethod
-    def add_experience(self, env_obs, env_info, subtask_trans, parent_info, 
-            child_feedback, algo_info, interruption, sess_info):
+    def add_experience(
+        self,
+        env_obs,
+        env_info,
+        subtask_trans,
+        parent_info,
+        child_feedback,
+        algo_info,
+        interruption,
+        sess_info,
+    ):
         pass
 
     @abstractmethod
@@ -22,6 +33,9 @@ class Algorithm(ABC):
 
     def set_tensorboard_writer(self, tb_writer):
         self._tb_writer = tb_writer
+
+    def set_wandb_writer(self, wandb_writer):
+        self._wandb_writer = wandb_writer
 
     @abstractmethod
     def get_parameters(self):
@@ -44,7 +58,6 @@ class Algorithm(ABC):
         pass
 
     @abstractmethod
-    def load_state(self, state, dir_path = None):
+    def load_state(self, state, dir_path=None):
         """Load state from dictionary."""
         pass
-

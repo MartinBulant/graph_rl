@@ -9,6 +9,7 @@ from tianshou.algorithm.optim import OptimizerFactory
 from tianshou.algorithm.modelfree.sac import SACPolicy
 from tianshou.algorithm.modelfree.sac import AutoAlpha
 from tianshou.data import Batch
+from tianshou.algorithm.algorithm_base import policy_within_training_step
 
 from . import Algorithm
 from ..nodes import Node
@@ -248,7 +249,7 @@ class OffPolicyAlgorithm(Algorithm):
         self._actions_taken += 1
 
         # tensorboard logging
-        if self._tb_writer is not None:
+        if self._tb_writer is not None or self._wandb_writer is not None:
             obs = self._observation_space.flatten_value(subtask_trans.obs)
             if self._log_q_values and len(self._episode_transitions) == 1:
                 act = self._action_space.flatten_value(subtask_trans.action)
@@ -259,9 +260,18 @@ class OffPolicyAlgorithm(Algorithm):
                     ]
                     q_value = min(q_values)
                 mode = "test" if sess_info.testing else "train"
-                self._tb_writer.add_scalar(
-                    f"{self.name}/{mode}/q_value", q_value, sess_info.total_step
-                )
+
+                if self._tb_writer is not None:
+                    self._tb_writer.add_scalar(
+                        f"{self.name}/{mode}/q_value", q_value, sess_info.total_step
+                    )
+
+                if self._wandb_writer is not None:
+                    self._wandb_writer.add_scalar(
+                        f"{self.name}/{mode}/q_value",
+                        float(q_value.squeeze()),
+                        int(sess_info.total_step),
+                    )
             if (
                 self._flat_algo_name == "SAC"
                 and not sess_info.testing
@@ -273,9 +283,18 @@ class OffPolicyAlgorithm(Algorithm):
                     entropy = np.log(sigma.numpy()).sum() + (
                         0.5 + np.log(np.sqrt(2.0 * np.pi))
                     ) * len(sigma)
-                self._tb_writer.add_scalar(
-                    f"{self.name}/train/entropy", entropy, sess_info.total_step
-                )
+
+                if self._tb_writer is not None:
+                    self._tb_writer.add_scalar(
+                        f"{self.name}/train/entropy", entropy, sess_info.total_step
+                    )
+
+                if self._wandb_writer is not None:
+                    self._wandb_writer.add_scalar(
+                        f"{self.name}/train/entropy",
+                        float(entropy.squeeze()),
+                        int(sess_info.total_step),
+                    )
 
         # if the subtask has ended (i.e. control will be returned to active parent
         # node), process episode transitions and add them to replay buffer
@@ -303,18 +322,26 @@ class OffPolicyAlgorithm(Algorithm):
             and current_step > self._learning_starts
         ):
             for _ in range(int(n_grad_steps)):
-                batch, indices = self._replay_buffer.sample(self._batch_size)
-                batch = self._flat_algorithm._preprocess_batch(
-                    batch, self._replay_buffer, indices
-                )
-                results = self._flat_algorithm._update_with_batch(batch)
+                with policy_within_training_step(self._flat_algorithm.policy):
+                    results = self._flat_algorithm.update(
+                        buffer=self._replay_buffer,
+                        sample_size=self._batch_size,
+                    )
 
                 # tensorboard logging of losses
                 if self._tb_writer is not None:
                     for key, item in results.items():
-                        self._tb_writer.add_scalar(
-                            f"{self.name}/train/{key}", item, current_step
-                        )
+                        if self._tb_writer is not None:
+                            self._tb_writer.add_scalar(
+                                f"{self.name}/train/{key}", item, current_step
+                            )
+
+                        if self._wandb_writer is not None:
+                            self._wandb_writer.add_scalar(
+                                f"{self.name}/train/{key}",
+                                float(item.squeze()),
+                                int(current_step),
+                            )
 
         self._last_learning_step = current_step
 

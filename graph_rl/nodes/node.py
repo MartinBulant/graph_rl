@@ -250,6 +250,15 @@ class Node:
             if child not in visited_nodes:
                 child.set_tensorboard_writer(tb_writer, visited_nodes)
 
+    def set_wandb_writer(self, wandb_writer, visited_nodes):
+        self._wandb_writer = wandb_writer
+        self.subtask.set_wandb_writer(wandb_writer)
+        self.algorithm.set_wandb_writer(wandb_writer)
+        visited_nodes.append(self)
+        for child in self._children:
+            if child not in visited_nodes:
+                child.set_wandb_writer(wandb_writer, visited_nodes)
+
     def create_logfiles(self, logdir, append=False):
         self.subtask.create_logfiles(logdir, append)
 

@@ -26,9 +26,9 @@ class Logger:
         return wandb.run
 
     def add_scalar(self, key, value, step=None):
-        assert isinstance(key, str)
-        assert isinstance(value, (int, float))
-        assert step is None or isinstance(step, int)
+        assert isinstance(key, str), f"{type(key)}"
+        assert isinstance(value, (int, float)), f"{type(value)}"
+        assert step is None or isinstance(step, int), f"{type(step)}"
         self.wandb_run.log(data={key: value}, step=step)
 
     def add_video(

@@ -136,6 +136,7 @@ class Session:
             writer = None
 
         logger = Logger("excavator-project", "HITS", run_name)
+        self.graph.set_wandb_writer(logger)
 
         if csv_logdir is not None:
             if append_run_name_to_log_paths:

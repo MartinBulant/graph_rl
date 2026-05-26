@@ -2,12 +2,13 @@ from abc import ABC, abstractmethod
 
 from ..logging import read_csv_log
 
-class Subtask(ABC):
 
+class Subtask(ABC):
     def __init__(self, name, subtask_spec):
         super().__init__()
         self.name = name
         self._tb_writer = None
+        self._wandb_writer = None
         self._aux_rewards = subtask_spec.get_aux_rewards()
 
     @property
@@ -35,7 +36,9 @@ class Subtask(ABC):
             aux_rew.update(env_info)
 
     @abstractmethod
-    def evaluate_transition(self, env_obs, env_info, subtask_trans, parent_info, algo_info, sess_info):
+    def evaluate_transition(
+        self, env_obs, env_info, subtask_trans, parent_info, algo_info, sess_info
+    ):
         pass
 
     def get_aux_rewards(self, obs, action, env_reward):
@@ -52,7 +55,10 @@ class Subtask(ABC):
     def set_tensorboard_writer(self, tb_writer):
         self._tb_writer = tb_writer
 
-    def create_logfiles(self, logdir, append = False):
+    def set_wandb_writer(self, wandb_writer):
+        self._wandb_writer = wandb_writer
+
+    def create_logfiles(self, logdir, append=False):
         pass
 
     @classmethod
@@ -64,4 +70,3 @@ class Subtask(ABC):
 
     def get_logfiles(self):
         return None
-

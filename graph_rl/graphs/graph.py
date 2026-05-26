@@ -4,14 +4,15 @@ import torch
 from ..nodes import Node
 from ..data import FlatTransition
 
+
 class Graph:
     """Graph defining the hierarchy.
 
-    The attribute entry_node contains the root node of the graph while 
+    The attribute entry_node contains the root node of the graph while
     active_node keeps track of which node is currently active.
     """
 
-    def __init__(self, name, entry_node, env_action_space, global_algorithms = None):
+    def __init__(self, name, entry_node, env_action_space, global_algorithms=None):
         self.name = name
         self.entry_node = entry_node
         self.active_node = self.entry_node
@@ -34,9 +35,9 @@ class Graph:
 
         self.entry_node.reset()
 
-    def get_atomic_action(self, env_obs, sess_info, start_node = None, testing = False):
+    def get_atomic_action(self, env_obs, sess_info, start_node=None, testing=False):
         self._env_obs = env_obs
-        
+
         # forward pass through graph starting from active node/provided start node
         if start_node is not None:
             self.active_node = start_node
@@ -44,26 +45,35 @@ class Graph:
         assert self.active_node is not None
 
         action, self.active_node = self.active_node.get_action(
-                env_obs = env_obs, 
-                parent_info = self.active_parent_info, 
-                parent = self.active_parent,
-                sess_info = sess_info, 
-                testing = testing)
+            env_obs=env_obs,
+            parent_info=self.active_parent_info,
+            parent=self.active_parent,
+            sess_info=sess_info,
+            testing=testing,
+        )
         self._atomic_action = action
 
         return action
 
     def register_experience(self, env_info, sess_info):
         # First backward path starting from active node: check for interruption by parent
-        parent_interruption, interrupting_node = self.active_node.check_parent_interruption(
-                env_info, Node.sink_identification_feedback, sess_info)
+        parent_interruption, interrupting_node = (
+            self.active_node.check_parent_interruption(
+                env_info, Node.sink_identification_feedback, sess_info
+            )
+        )
 
         # Second backward pass through graph starting from active node:
-        # Propagate feedback from children back to parents and register 
-        # experience in nodes that acted.         
-        self.active_node, self.active_parent, self.active_parent_info = \
-                self.active_node.register_experience(env_info, Node.sink_identification_feedback, 
-                        sess_info, interrupting_node)
+        # Propagate feedback from children back to parents and register
+        # experience in nodes that acted.
+        self.active_node, self.active_parent, self.active_parent_info = (
+            self.active_node.register_experience(
+                env_info,
+                Node.sink_identification_feedback,
+                sess_info,
+                interrupting_node,
+            )
+        )
 
         # global algorithms
         if self.global_algorithms:
@@ -88,7 +98,11 @@ class Graph:
         self._tb_writer = tb_writer
         self.entry_node.set_tensorboard_writer(tb_writer, [])
 
-    def create_logfiles(self, logdir, append = False):
+    def set_wandb_writer(self, wandb_writer):
+        self._wandb_writer = wandb_writer
+        self.entry_node.set_wandb_writer(wandb_writer, [])
+
+    def create_logfiles(self, logdir, append=False):
         nodes = self.entry_node.get_descendants_recursively()
         for node in nodes:
             node.create_logfiles(logdir, append)
@@ -127,9 +141,11 @@ class Graph:
         assert isinstance(params, dict)
         self.entry_node.load_parameters_recursively(params)
 
-    def load_state(self, state = None, dir_path = None):
+    def load_state(self, state=None, dir_path=None):
         """Load state of this graph from files in given directory or from dict."""
-        assert {state, dir_path} != {None, None}, "Either state dict or directory with state files has to be specified."
+        assert {state, dir_path} != {None, None}, (
+            "Either state dict or directory with state files has to be specified."
+        )
         if state is not None:
             assert isinstance(state, dict)
             self.entry_node.load_state_recursively(state)
@@ -144,19 +160,17 @@ class Graph:
 
     def save_state_pickle(self, path):
         """Save state of this graph to file using pickle/torch.save.
-        
-        'State' includes the state of the optimizers, replay buffers, 
+
+        'State' includes the state of the optimizers, replay buffers,
         model parameters etc."""
         state = self.get_state()
         torch.save(state, path)
 
     def save_state(self, dir_path):
         """Save state of this graph to files in given directory.
-        
-        'State' includes the state of the optimizers, replay buffers, 
+
+        'State' includes the state of the optimizers, replay buffers,
         model parameters etc."""
         node_ids = self.get_node_ids()
         state = self.entry_node.save_state_recursively(node_ids, dir_path)
         torch.save(state, os.path.join(dir_path, "graph_state.pt"))
-
-
